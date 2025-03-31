@@ -1,0 +1,1522 @@
+
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+		<title>ringbuffer-go: Go Coverage Report</title>
+		<style>
+			body {
+				background: black;
+				color: rgb(80, 80, 80);
+			}
+			body, pre, #legend span {
+				font-family: Menlo, monospace;
+				font-weight: bold;
+			}
+			#topbar {
+				background: black;
+				position: fixed;
+				top: 0; left: 0; right: 0;
+				height: 42px;
+				border-bottom: 1px solid rgb(80, 80, 80);
+			}
+			#content {
+				margin-top: 50px;
+			}
+			#nav, #legend {
+				float: left;
+				margin-left: 10px;
+			}
+			#legend {
+				margin-top: 12px;
+			}
+			#nav {
+				margin-top: 10px;
+			}
+			#legend span {
+				margin: 0 5px;
+			}
+			.cov0 { color: rgb(192, 0, 0) }
+.cov1 { color: rgb(128, 128, 128) }
+.cov2 { color: rgb(116, 140, 131) }
+.cov3 { color: rgb(104, 152, 134) }
+.cov4 { color: rgb(92, 164, 137) }
+.cov5 { color: rgb(80, 176, 140) }
+.cov6 { color: rgb(68, 188, 143) }
+.cov7 { color: rgb(56, 200, 146) }
+.cov8 { color: rgb(44, 212, 149) }
+.cov9 { color: rgb(32, 224, 152) }
+.cov10 { color: rgb(20, 236, 155) }
+
+		</style>
+	</head>
+	<body>
+		<div id="topbar">
+			<div id="nav">
+				<select id="files">
+				
+				<option value="file0">github.com/KirilStrezikozin/ringbuffer-go/buffer.go (95.8%)</option>
+				
+				<option value="file1">github.com/KirilStrezikozin/ringbuffer-go/buffer_sync.go (93.9%)</option>
+				
+				<option value="file2">github.com/KirilStrezikozin/ringbuffer-go/helpers.go (0.0%)</option>
+				
+				<option value="file3">github.com/KirilStrezikozin/ringbuffer-go/ringtest/ringtest.go (71.1%)</option>
+				
+				</select>
+			</div>
+			<div id="legend">
+				<span>not tracked</span>
+			
+				<span class="cov0">not covered</span>
+				<span class="cov8">covered</span>
+			
+			</div>
+		</div>
+		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">// SPDX-FileCopyrightText: 2025 Kiril Strezikozin
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//         http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package ring
+
+import (
+        "context"
+        "io"
+)
+
+// Bufferer is the interface of a circular (ring) buffer that
+// wraps the Count, Push, and Pull operations on the buffer.
+type Bufferer[V any] interface {
+        // Count returns the number of elements currently stored in the ring buffer.
+        Count() int
+
+        // Push inserts a new element into the ring buffer, blocking if the buffer
+        // is full. It blocks indefinitely if the buffer is full and no reader ever
+        // reads an element from the buffer.
+        Push(value V)
+
+        // Pull removes an element from the ring buffer and returns it.
+        // Pull blocks if the buffer is empty until a new element is pushed to it.
+        Pull() V
+}
+
+// Buffer implements [Bufferer], a circular (ring) fixed-size buffer with
+// constant time O(1) element adding and removing operations. Use [New] to
+// create a ring buffer.
+//
+// The zero value is a buffer of size zero, on which blocking push and pull
+// operations panic.
+//
+// Buffer with element type `byte` implements [io.ReadWriter] interface.
+type Buffer[V any] struct {
+        count int
+        write int
+        read  int
+
+        data []V
+}
+
+// New allocates and returns a new fixed-size circular (ring) [Buffer] that
+// fits n elements in total.
+func New[V any](n int) *Buffer[V] <span class="cov8" title="1">{
+        return &amp;Buffer[V]{
+                data: make([]V, n),
+        }
+}</span>
+
+// NewFrom allocates and returns a new circular (ring) buffer with contents
+// pre-populated from data. Data is assumed to already contain elements,
+// as such [Buffer] will store the next element to push at len(data),
+// and wrap to the beginning when cap(data) is reached. Pulling will
+// start from the beginning.
+//
+// The returned [Buffer] does not retain data.
+//
+// See also: [New].
+func NewFrom[V any](data []V) *Buffer[V] <span class="cov8" title="1">{
+        write := len(data)
+        if write == cap(data) </span><span class="cov8" title="1">{
+                write = 0
+        }</span>
+
+        <span class="cov8" title="1">rb := &amp;Buffer[V]{
+                write: write,
+                count: len(data),
+                data:  make([]V, cap(data)),
+        }
+
+        copy(rb.data, data)
+        return rb</span>
+}
+
+// Count returns the number of elements currently stored in the ring buffer.
+func (rb *Buffer[V]) Count() int <span class="cov8" title="1">{
+        return rb.count
+}</span>
+
+// Len returns the size of the ring buffer's data. This value is the maximum
+// number of elements the buffer can hold.
+func (rb *Buffer[V]) Len() int <span class="cov8" title="1">{
+        return len(rb.data)
+}</span>
+
+// Full reports whether the ring buffer is full.
+func (rb *Buffer[V]) Full() bool <span class="cov8" title="1">{
+        return rb.count == len(rb.data)
+}</span>
+
+// ForcePush performs a non-blocking value insertion into the ring buffer.
+// If the buffer is full, it overwrites the last element and advances the
+// reading position.
+func (rb *Buffer[V]) ForcePush(value V) <span class="cov8" title="1">{
+        if len(rb.data) == 0 </span><span class="cov8" title="1">{ // Fast path.
+                // Force-push to zero-sized buffer.
+                panic("force-push to zero-sized buffer")</span>
+        }
+
+        // Slow path.
+        <span class="cov8" title="1">if rb.write == rb.read &amp;&amp; rb.count != 0 </span><span class="cov8" title="1">{
+                newRead := rb.read + 1
+                if newRead == len(rb.data) </span><span class="cov8" title="1">{
+                        newRead = 0
+                }</span>
+                <span class="cov8" title="1">rb.read = newRead</span>
+        } else<span class="cov8" title="1"> {
+                rb.count++
+        }</span>
+
+        <span class="cov8" title="1">newWrite := rb.write + 1
+        if newWrite == len(rb.data) </span><span class="cov8" title="1">{
+                newWrite = 0
+        }</span>
+
+        <span class="cov8" title="1">rb.data[rb.write] = value
+        rb.write = newWrite</span>
+}
+
+// Offer performs a non-blocking value insertion into the ring buffer.
+// It returns true if the buffer is not full and insertion succeeds. Otherwise,
+// it immediately returns false.
+func (rb *Buffer[V]) Offer(value V) bool <span class="cov8" title="1">{
+        if len(rb.data) == 0 </span><span class="cov8" title="1">{ // Fast path.
+                return false
+        }</span>
+
+        // Slow path.
+        <span class="cov8" title="1">if rb.write == rb.read &amp;&amp; rb.count != 0 </span><span class="cov8" title="1">{
+                return false
+        }</span>
+
+        <span class="cov8" title="1">newWrite := rb.write + 1
+        if newWrite == len(rb.data) </span><span class="cov8" title="1">{
+                newWrite = 0
+        }</span>
+
+        <span class="cov8" title="1">rb.data[rb.write] = value
+        rb.write = newWrite
+        rb.count++
+        return true</span>
+}
+
+// Push inserts a new element into the ring buffer, blocking if the buffer is
+// full. It blocks indefinitely if the buffer is full and no reader ever
+// reads an element from the buffer. For more control over insertion,
+// see [Buffer.Offer] and [Buffer.PushWithContext].
+func (rb *Buffer[V]) Push(value V) <span class="cov8" title="1">{
+        if len(rb.data) == 0 </span><span class="cov8" title="1">{ // Fast path.
+                // Push to zero-sized buffer, panic instead of blocking forever.
+                panic("push to zero-sized buffer")</span>
+        }
+
+        // Slow path.
+        <span class="cov8" title="1">for </span><span class="cov8" title="1">{
+                if rb.write == rb.read &amp;&amp; rb.count != 0 </span><span class="cov0" title="0">{
+                        continue</span>
+                }
+
+                <span class="cov8" title="1">newWrite := rb.write + 1
+                if newWrite == len(rb.data) </span><span class="cov8" title="1">{
+                        newWrite = 0
+                }</span>
+
+                <span class="cov8" title="1">rb.data[rb.write] = value
+                rb.write = newWrite
+                rb.count++
+                break</span>
+        }
+}
+
+// PushWithContext returns a copy of the parent context that is marked done
+// (its Done channel is closed) when the value is inserted into the ring
+// buffer, when the returned cancel function is called, or when the parent
+// context's Done channel is closed, whichever happens first.
+//
+// If the provided parent context is nil, [context.Background] will be used.
+//
+// The cancel function releases resources associated with it, so code should
+// call cancel as soon as the operations running in this Context complete or
+// the value no longer needs to be inserted.
+func (rb *Buffer[V]) PushWithContext(parent context.Context, value V) (context.Context, context.CancelFunc) <span class="cov8" title="1">{
+        if parent == nil </span><span class="cov0" title="0">{
+                parent = context.Background()
+        }</span>
+        <span class="cov8" title="1">ctx, cancel := context.WithCancel(parent)
+        if ctx.Err() != nil </span><span class="cov8" title="1">{
+                return ctx, cancel
+        }</span>
+        <span class="cov8" title="1">go func() </span><span class="cov8" title="1">{
+                for </span><span class="cov8" title="1">{
+                        select </span>{
+                        case &lt;-ctx.Done():<span class="cov8" title="1">
+                                return</span>
+                        default:<span class="cov8" title="1">
+                                if ok := rb.Offer(value); ok </span><span class="cov8" title="1">{
+                                        cancel()
+                                        return
+                                }</span>
+
+                                // Buffer is full, spin and retry. It would be much better to
+                                // wake this go-routine when push can proceed or when parent
+                                // context cancels. See [SyncBuffer.Push] for some details.
+                        }
+                }
+        }()
+        <span class="cov8" title="1">return ctx, cancel</span>
+}
+
+// Poll tests if there is an element to read in the ring buffer. If the buffer
+// is empty, Poll returns the element's zero value and false. Otherwise, it
+// pulls the element and returns it with true.
+//
+// This function behaves similarly to the two-value assignment testing for the
+// existence of a key in a map. Poll does not block and returns false
+// immediately if the buffer is empty.
+func (rb *Buffer[V]) Poll() (V, bool) <span class="cov8" title="1">{
+        var value V
+
+        if len(rb.data) == 0 </span><span class="cov8" title="1">{ // Fast path.
+                return value, false
+        }</span>
+
+        // Slow path.
+        <span class="cov8" title="1">if rb.count == 0 </span><span class="cov8" title="1">{
+                return value, false
+        }</span>
+
+        <span class="cov8" title="1">newRead := rb.read + 1
+        if newRead == len(rb.data) </span><span class="cov8" title="1">{
+                newRead = 0
+        }</span>
+
+        <span class="cov8" title="1">value = rb.data[rb.read]
+        rb.read = newRead
+        rb.count--
+        return value, true</span>
+}
+
+// Peek reads an element from the ring buffer without pulling (removing) it,
+// blocking if the buffer is empty. This allows you to see what the next pull
+// will yield without affecting the buffer contents.
+func (rb *Buffer[V]) Peek() V <span class="cov8" title="1">{
+        if len(rb.data) == 0 </span><span class="cov8" title="1">{ // Fast path.
+                // Peek into zero-sized buffer, panic instead of blocking forever.
+                panic("peek into zero-sized buffer")</span>
+        }
+
+        // Slow path.
+        <span class="cov8" title="1">for </span><span class="cov8" title="1">{
+                if rb.count != 0 </span><span class="cov8" title="1">{
+                        return rb.data[rb.read]
+                }</span>
+        }
+}
+
+// Pull removes an element from the ring buffer and returns it.
+// Pull blocks if the buffer is empty until a new element is pushed to it.
+// For more control over pulling, see [Buffer.Poll], [Buffer.Peek],
+// and [Buffer.PullWithContext].
+func (rb *Buffer[V]) Pull() V <span class="cov8" title="1">{
+        if len(rb.data) == 0 </span><span class="cov8" title="1">{ // Fast path.
+                // Pull from zero-sized buffer, panic instead of blocking forever.
+                panic("pull from zero-sized buffer")</span>
+        }
+
+        // Slow path.
+        <span class="cov8" title="1">for </span><span class="cov8" title="1">{
+                if rb.count == 0 </span><span class="cov0" title="0">{
+                        continue</span>
+                }
+
+                <span class="cov8" title="1">newRead := rb.read + 1
+                if newRead == len(rb.data) </span><span class="cov8" title="1">{
+                        newRead = 0
+                }</span>
+
+                <span class="cov8" title="1">value := rb.data[rb.read]
+                rb.read = newRead
+                rb.count--
+                return value</span>
+        }
+}
+
+// PullWithContext returns a copy of the parent context that is marked done
+// (its Done channel is closed) when an element is pulled from the ring
+// buffer, when the returned cancel function is called, or when the parent
+// context's Done channel is closed, whichever happens first.
+//
+// If the provided parent context is nil, [context.Background] will be used.
+//
+// When an element is successfully pulled (removed) from the ring buffer,
+// it is stored in the given value. Clients are allowed to use the element
+// stored in the value after the pull completes.
+//
+// The cancel function releases resources associated with it, so code should
+// call cancel as soon as the operations running in this Context complete or
+// the value no longer needs to be pulled from the ring buffer.
+func (rb *Buffer[V]) PullWithContext(parent context.Context, valuePtr *V) (context.Context, context.CancelFunc) <span class="cov8" title="1">{
+        if parent == nil </span><span class="cov0" title="0">{
+                parent = context.Background()
+        }</span>
+        <span class="cov8" title="1">ctx, cancel := context.WithCancel(parent)
+        if ctx.Err() != nil </span><span class="cov0" title="0">{
+                return ctx, cancel
+        }</span>
+        <span class="cov8" title="1">go func() </span><span class="cov8" title="1">{
+                for </span><span class="cov8" title="1">{
+                        select </span>{
+                        case &lt;-ctx.Done():<span class="cov8" title="1">
+                                return</span>
+                        default:<span class="cov8" title="1">
+                                // Avoid polling unnecessarily.
+                                if rb.count == 0 </span><span class="cov8" title="1">{
+                                        continue</span>
+                                }
+
+                                <span class="cov8" title="1">if value, ok := rb.Poll(); ok </span><span class="cov8" title="1">{
+                                        *valuePtr = value
+                                        cancel()
+                                        return
+                                }</span>
+
+                                // Buffer is empty, spin and retry. It would be much better to
+                                // wake this go-routine when pull can proceed or when parent
+                                // context cancels. See [SyncBuffer.Push] for some details.
+                        }
+                }
+        }()
+        <span class="cov8" title="1">return ctx, cancel</span>
+}
+
+// Write inserts len(p) elements from p into the ring buffer. Each insertion
+// can block according to [Buffer.Push]. Write always returns len(p) and
+// a nil error.
+//
+// If the data contents of the ring buffer are bytes, you can use [Buffer]
+// as an [io.Writer].
+func (rb *Buffer[V]) Write(p []V) (int, error) <span class="cov8" title="1">{
+        for _, value := range p </span><span class="cov8" title="1">{
+                rb.Push(value)
+        }</span>
+        <span class="cov8" title="1">return len(p), nil</span>
+}
+
+// Read pulls (removes) len(p) elements from the ring buffer and stores them
+// in p. Read can pull Buffer.Count() elements at the maximum, at which
+// point it returns immediately. Read does not block and returns the number of
+// elements less than len(p) successfully pulled. Error is always nil, except
+// when len(p) &gt; 0 and no elements are available in the buffer, in which case
+// Read returns [io.EOF].
+//
+// If the data contents of the ring buffer are bytes, you can use [Buffer]
+// as an [io.Reader].
+func (rb *Buffer[V]) Read(p []V) (int, error) <span class="cov8" title="1">{
+        n := 0
+        for i := range p </span><span class="cov8" title="1">{
+                value, ok := rb.Poll()
+                if ok </span><span class="cov8" title="1">{
+                        p[i] = value
+                        n++
+                        continue</span>
+                }
+
+                <span class="cov8" title="1">var err error
+                if n == 0 </span><span class="cov8" title="1">{
+                        err = io.EOF
+                }</span>
+                <span class="cov8" title="1">return n, err</span>
+        }
+        <span class="cov8" title="1">return n, nil</span>
+}
+
+var (
+        _ io.ReadWriter = &amp;Buffer[byte]{}
+        _ Bufferer[int] = &amp;Buffer[int]{}
+)
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">// SPDX-FileCopyrightText: 2025 Kiril Strezikozin
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//         http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package ring
+
+import (
+        "context"
+        "io"
+        "runtime"
+        "sync/atomic"
+)
+
+// Determines the right to read/write the buffer's element.
+const (
+        canWriteElement = uint32(iota)
+        canIsWritingElement
+        canReadElement
+        canIsReadingElement
+)
+
+// Element represents an item in [SyncBuffer].
+type element[V any] struct {
+        can   uint32
+        value V
+}
+
+// SyncBuffer implements [Bufferer], a circular (ring) fixed-size buffer with
+// constant time O(1) element adding and removing operations. SyncBuffer is
+// safe for concurrent use. Use [NewSync] to create it.
+//
+// The zero value is a buffer of size zero, on which blocking push and pull
+// operations panic.
+//
+// SyncBuffer with element type `byte` implements [io.ReadWriter] interface.
+type SyncBuffer[V any] struct {
+        _ noCopy
+
+        write uintptr
+        read  uintptr
+
+        data []element[V]
+}
+
+// NewSync allocates and returns a new thread-safe, fixed-size circular (ring)
+// buffer that fits n elements in total.
+func NewSync[V any](n int) *SyncBuffer[V] <span class="cov8" title="1">{
+        return &amp;SyncBuffer[V]{
+                data: make([]element[V], n),
+        }
+}</span>
+
+// NewSyncFrom allocates and returns a new thread-safe, circular (ring) buffer
+// with contents pre-populated from data. Data is assumed to already contain
+// elements, as such [SyncBuffer] will store the next element to push at
+// len(data), and wrap to the beginning when cap(data) is reached.
+// Pulling will start from the beginning.
+//
+// The returned [SyncBuffer] does not retain data.
+//
+// See also: [NewSync].
+func NewSyncFrom[V any](data []V) *SyncBuffer[V] <span class="cov8" title="1">{
+        write := len(data)
+        if write == cap(data) </span><span class="cov8" title="1">{
+                write = 0
+        }</span>
+
+        <span class="cov8" title="1">rb := &amp;SyncBuffer[V]{
+                write: uintptr(write),
+                data:  make([]element[V], cap(data)),
+        }
+
+        for i, v := range data </span><span class="cov8" title="1">{
+                rb.data[i].value = v
+                rb.data[i].can = canReadElement
+        }</span>
+
+        <span class="cov8" title="1">return rb</span>
+}
+
+// Count returns the number of elements currently stored in the ring buffer.
+func (rb *SyncBuffer[V]) Count() int <span class="cov8" title="1">{
+        if len(rb.data) == 0 </span><span class="cov8" title="1">{ // Fast path.
+                return 0
+        }</span>
+
+        // Slow path. The actual number of elements the buffer holds may have
+        // changed by the time the calling function receives the return value.
+        <span class="cov8" title="1">write := atomic.LoadUintptr(&amp;rb.write)
+        read := atomic.LoadUintptr(&amp;rb.read)
+
+        if write &gt; read </span><span class="cov8" title="1">{
+                return int(write - read)
+        }</span> else<span class="cov8" title="1"> if write &lt; read </span><span class="cov8" title="1">{
+                return int(uintptr(len(rb.data)) - read + write)
+        }</span>
+
+        <span class="cov8" title="1">switch atomic.LoadUint32(&amp;rb.data[write].can) </span>{
+        case canWriteElement, canIsWritingElement:<span class="cov8" title="1">
+                return 0</span>
+        default:<span class="cov8" title="1">
+                return int(uintptr(len(rb.data)) - read + write)</span>
+        }
+}
+
+// Len returns the size of the ring buffer's data. This value is the maximum
+// number of elements the buffer can hold.
+func (rb *SyncBuffer[V]) Len() int <span class="cov8" title="1">{
+        // rb.data is never re-sliced, thus this value never changes.
+        return len(rb.data)
+}</span>
+
+// Full reports whether the ring buffer is full.
+func (rb *SyncBuffer[V]) Full() bool <span class="cov8" title="1">{
+        return rb.Count() == len(rb.data)
+}</span>
+
+// ForcePush performs a non-blocking value insertion into the ring buffer.
+// If the buffer is full, it overwrites the last element and advances the
+// reading position.
+func (rb *SyncBuffer[V]) ForcePush(value V) <span class="cov8" title="1">{
+        if len(rb.data) == 0 </span><span class="cov8" title="1">{ // Fast path.
+                // Force-push to zero-sized buffer.
+                panic("force-push to zero-sized buffer")</span>
+        }
+
+        // Slow path.
+        <span class="cov8" title="1">for </span><span class="cov8" title="1">{
+                write := atomic.LoadUintptr(&amp;rb.write)
+                newWrite := write + 1
+                if newWrite == uintptr(len(rb.data)) </span><span class="cov8" title="1">{
+                        newWrite = 0
+                }</span>
+
+                <span class="cov8" title="1">e := &amp;rb.data[write]
+                if atomic.CompareAndSwapUint32(&amp;e.can, canReadElement, canIsWritingElement) </span><span class="cov8" title="1">{
+                        read := atomic.LoadUintptr(&amp;rb.read)
+                        newRead := read + 1
+                        if newRead == uintptr(len(rb.data)) </span><span class="cov8" title="1">{
+                                newRead = 0
+                        }</span>
+                        <span class="cov8" title="1">atomic.StoreUintptr(&amp;rb.read, newRead)</span>
+                } else<span class="cov8" title="1"> if !atomic.CompareAndSwapUint32(&amp;e.can, canWriteElement, canIsWritingElement) </span><span class="cov0" title="0">{
+                        // Someone else is either concurrently writing the same element
+                        // or reading it. Allow other go-routines to run and retry.
+                        runtime.Gosched()
+                        continue</span>
+                }
+
+                <span class="cov8" title="1">atomic.StoreUintptr(&amp;rb.write, newWrite)
+                e.value = value
+                atomic.StoreUint32(&amp;e.can, canReadElement)
+                return</span>
+        }
+}
+
+// Offer performs a non-blocking value insertion into the ring buffer.
+// It returns true if the buffer is not full and insertion succeeds. Otherwise,
+// it immediately returns false.
+func (rb *SyncBuffer[V]) Offer(value V) bool <span class="cov8" title="1">{
+        if len(rb.data) == 0 </span><span class="cov8" title="1">{ // Fast path.
+                return false
+        }</span>
+
+        // Slow path.
+        <span class="cov8" title="1">for </span><span class="cov8" title="1">{
+                write := atomic.LoadUintptr(&amp;rb.write)
+                newWrite := write + 1
+                if newWrite == uintptr(len(rb.data)) </span><span class="cov8" title="1">{
+                        newWrite = 0
+                }</span>
+
+                <span class="cov8" title="1">e := &amp;rb.data[write]
+                if atomic.LoadUint32(&amp;e.can) &gt;= canReadElement </span><span class="cov8" title="1">{
+                        // We bumped into the element that is awaiting to be read. Buffer is full.
+                        return false
+                }</span>
+
+                <span class="cov8" title="1">if !atomic.CompareAndSwapUint32(&amp;e.can, canWriteElement, canIsWritingElement) </span><span class="cov0" title="0">{
+                        // Someone else has concurrently locked the element for writing.
+                        // Allow other go-routines to run and retry.
+                        runtime.Gosched()
+                        continue</span>
+                }
+
+                <span class="cov8" title="1">atomic.StoreUintptr(&amp;rb.write, newWrite)
+                e.value = value
+                atomic.StoreUint32(&amp;e.can, canReadElement)
+                return true</span>
+        }
+}
+
+// Push inserts a new element into the ring buffer, blocking if the buffer is
+// full. It blocks indefinitely if the buffer is full and no reader ever
+// reads an element from the buffer. For more control over insertion,
+// see [SyncBuffer.Offer] and [SyncBuffer.PushWithContext].
+func (rb *SyncBuffer[V]) Push(value V) <span class="cov8" title="1">{
+        if len(rb.data) == 0 </span><span class="cov8" title="1">{ // Fast path.
+                // Push to zero-sized buffer, panic instead of blocking forever.
+                panic("push to zero-sized buffer")</span>
+        }
+
+        // Slow path.
+        <span class="cov8" title="1">for </span><span class="cov8" title="1">{
+                write := atomic.LoadUintptr(&amp;rb.write)
+                newWrite := write + 1
+                if newWrite == uintptr(len(rb.data)) </span><span class="cov8" title="1">{
+                        newWrite = 0
+                }</span>
+
+                <span class="cov8" title="1">e := &amp;rb.data[write]
+                if !atomic.CompareAndSwapUint32(&amp;e.can, canWriteElement, canIsWritingElement) </span><span class="cov8" title="1">{
+                        // Someone else has concurrently locked the element for
+                        // writing or the element is awaiting to be read. Allow
+                        // other go-routines to run and retry.
+                        runtime.Gosched()
+                        continue</span>
+                }
+
+                <span class="cov8" title="1">atomic.StoreUintptr(&amp;rb.write, newWrite)
+                e.value = value
+                atomic.StoreUint32(&amp;e.can, canReadElement)
+                return</span>
+        }
+}
+
+// PushWithContext returns a copy of the parent context that is marked done
+// (its Done channel is closed) when the value is inserted into the ring
+// buffer, when the returned cancel function is called, or when the parent
+// context's Done channel is closed, whichever happens first.
+//
+// If the provided parent context is nil, [context.Background] will be used.
+//
+// The cancel function releases resources associated with it, so code should
+// call cancel as soon as the operations running in this Context complete or
+// the value no longer needs to be inserted.
+func (rb *SyncBuffer[V]) PushWithContext(parent context.Context, value V) (context.Context, context.CancelFunc) <span class="cov8" title="1">{
+        if parent == nil </span><span class="cov0" title="0">{
+                parent = context.Background()
+        }</span>
+
+        <span class="cov8" title="1">ctx, cancel := context.WithCancel(parent)
+        if ctx.Err() != nil || len(rb.data) == 0 </span><span class="cov8" title="1">{
+                // Fast path. Either parent context is cancelled or buffer is
+                // zero-sized. Let the caller wait for parent context to cancel.
+                return ctx, cancel
+        }</span>
+
+        // Slow path. It would be much better to avoid active spinning, and
+        // wake this go-routine up when push can proceed or parent context cancels.
+        // See https://github.com/golang/go/issues/8899#issuecomment-204886156.
+        <span class="cov8" title="1">go func() </span><span class="cov8" title="1">{
+                for </span><span class="cov8" title="1">{
+                        select </span>{
+                        case &lt;-ctx.Done():<span class="cov8" title="1">
+                                return</span>
+                        default:<span class="cov8" title="1">
+                                write := atomic.LoadUintptr(&amp;rb.write)
+                                newWrite := write + 1
+                                if newWrite == uintptr(len(rb.data)) </span><span class="cov8" title="1">{
+                                        newWrite = 0
+                                }</span>
+
+                                <span class="cov8" title="1">e := &amp;rb.data[write]
+                                if !atomic.CompareAndSwapUint32(&amp;e.can, canWriteElement, canIsWritingElement) </span><span class="cov8" title="1">{
+                                        // Someone else has concurrently locked the element for
+                                        // writing or the element is awaiting to be read. Allow
+                                        // other go-routines to run and retry.
+                                        runtime.Gosched()
+                                        continue</span>
+                                }
+
+                                <span class="cov8" title="1">atomic.StoreUintptr(&amp;rb.write, newWrite)
+                                e.value = value
+                                atomic.StoreUint32(&amp;e.can, canReadElement)
+
+                                cancel() // Let the caller know we succeeded.
+                                return</span>
+                        }
+                }
+        }()
+
+        <span class="cov8" title="1">return ctx, cancel</span>
+}
+
+// Poll tests if there is an element to read in the ring buffer. If the buffer
+// is empty, Poll returns the element's zero value and false. Otherwise, it
+// pulls the element and returns it with true.
+//
+// This function behaves similarly to the two-value assignment testing for the
+// existence of a key in a map. Poll does not block and returns false
+// immediately if the buffer is empty.
+func (rb *SyncBuffer[V]) Poll() (V, bool) <span class="cov8" title="1">{
+        var value V
+
+        if len(rb.data) == 0 </span><span class="cov8" title="1">{ // Fast path.
+                return value, false
+        }</span>
+
+        // Slow path.
+        <span class="cov8" title="1">for </span><span class="cov8" title="1">{
+                read := atomic.LoadUintptr(&amp;rb.read)
+                newRead := read + 1
+                if newRead == uintptr(len(rb.data)) </span><span class="cov8" title="1">{
+                        newRead = 0
+                }</span>
+
+                <span class="cov8" title="1">e := &amp;rb.data[read]
+                if atomic.LoadUint32(&amp;e.can) &lt; canReadElement </span><span class="cov8" title="1">{
+                        // We bumped into the element that is awaiting to be written. Buffer is empty.
+                        return value, false
+                }</span>
+
+                <span class="cov8" title="1">if !atomic.CompareAndSwapUint32(&amp;e.can, canReadElement, canIsReadingElement) </span><span class="cov0" title="0">{
+                        // Someone else has concurrently locked the element for reading.
+                        // Allow other go-routines to run and retry.
+                        runtime.Gosched()
+                        continue</span>
+                }
+
+                <span class="cov8" title="1">atomic.StoreUintptr(&amp;rb.read, newRead)
+                value = e.value
+                atomic.StoreUint32(&amp;e.can, canWriteElement)
+                return value, true</span>
+        }
+}
+
+// Peek reads an element from the ring buffer without pulling (removing) it,
+// blocking if the buffer is empty. This allows you to see what the next pull
+// will yield without affecting the buffer contents.
+func (rb *SyncBuffer[V]) Peek() V <span class="cov8" title="1">{
+        if len(rb.data) == 0 </span><span class="cov8" title="1">{ // Fast path.
+                // Peek into zero-sized buffer, panic instead of blocking forever.
+                panic("peek into zero-sized buffer")</span>
+        }
+
+        // Slow path.
+        <span class="cov8" title="1">for </span><span class="cov8" title="1">{
+                read := atomic.LoadUintptr(&amp;rb.read)
+                e := &amp;rb.data[read]
+                if !atomic.CompareAndSwapUint32(&amp;e.can, canReadElement, canIsReadingElement) </span><span class="cov0" title="0">{
+                        // Someone else has concurrently locked the element for
+                        // reading or the element is awaiting to be written. Allow
+                        // other go-routines to run and retry.
+                        runtime.Gosched()
+                        continue</span>
+                }
+
+                <span class="cov8" title="1">value := e.value
+                atomic.StoreUint32(&amp;e.can, canReadElement)
+                return value</span>
+        }
+}
+
+// Pull removes an element from the ring buffer and returns it.
+// Pull blocks if the buffer is empty until a new element is pushed to it.
+// For more control over pulling, see [SyncBuffer.Poll], [SyncBuffer.Peek],
+// and [SyncBuffer.PullWithContext].
+func (rb *SyncBuffer[V]) Pull() V <span class="cov8" title="1">{
+        if len(rb.data) == 0 </span><span class="cov8" title="1">{ // Fast path.
+                // Pull from zero-sized buffer, panic instead of blocking forever.
+                panic("pull from zero-sized buffer")</span>
+        }
+
+        // Slow path.
+        <span class="cov8" title="1">for </span><span class="cov8" title="1">{
+                read := atomic.LoadUintptr(&amp;rb.read)
+                newRead := read + 1
+                if newRead == uintptr(len(rb.data)) </span><span class="cov8" title="1">{
+                        newRead = 0
+                }</span>
+
+                <span class="cov8" title="1">e := &amp;rb.data[read]
+                if !atomic.CompareAndSwapUint32(&amp;e.can, canReadElement, canIsReadingElement) </span><span class="cov8" title="1">{
+                        // Someone else has concurrently locked the element for
+                        // reading or the element is awaiting to be written. Allow
+                        // other go-routines to run and retry.
+                        runtime.Gosched()
+                        continue</span>
+                }
+
+                <span class="cov8" title="1">atomic.StoreUintptr(&amp;rb.read, newRead)
+                value := e.value
+                atomic.StoreUint32(&amp;e.can, canWriteElement)
+                return value</span>
+        }
+}
+
+// PullWithContext returns a copy of the parent context that is marked done
+// (its Done channel is closed) when an element is pulled from the ring
+// buffer, when the returned cancel function is called, or when the parent
+// context's Done channel is closed, whichever happens first.
+//
+// If the provided parent context is nil, [context.Background] will be used.
+//
+// When an element is successfully pulled (removed) from the ring buffer,
+// it is stored in the given value. Clients are allowed to use the element
+// stored in the value after the pull completes.
+//
+// The cancel function releases resources associated with it, so code should
+// call cancel as soon as the operations running in this Context complete or
+// the value no longer needs to be pulled from the ring buffer.
+func (rb *SyncBuffer[V]) PullWithContext(parent context.Context, valuePtr *V) (context.Context, context.CancelFunc) <span class="cov8" title="1">{
+        if parent == nil </span><span class="cov0" title="0">{
+                parent = context.Background()
+        }</span>
+
+        <span class="cov8" title="1">ctx, cancel := context.WithCancel(parent)
+        if ctx.Err() != nil || len(rb.data) == 0 </span><span class="cov8" title="1">{
+                // Fast path. Either parent context is cancelled or buffer is
+                // zero-sized. Let the caller wait for parent context to cancel.
+                return ctx, cancel
+        }</span>
+
+        <span class="cov8" title="1">go func() </span><span class="cov8" title="1">{
+                for </span><span class="cov8" title="1">{
+                        select </span>{
+                        case &lt;-ctx.Done():<span class="cov8" title="1">
+                                return</span>
+                        default:<span class="cov8" title="1">
+                                read := atomic.LoadUintptr(&amp;rb.read)
+                                newRead := read + 1
+                                if newRead == uintptr(len(rb.data)) </span><span class="cov8" title="1">{
+                                        newRead = 0
+                                }</span>
+
+                                <span class="cov8" title="1">e := &amp;rb.data[read]
+                                if !atomic.CompareAndSwapUint32(&amp;e.can, canReadElement, canIsReadingElement) </span><span class="cov8" title="1">{
+                                        // Someone else has concurrently locked the element for
+                                        // reading or the element is awaiting to be written. Allow
+                                        // other go-routines to run and retry.
+                                        runtime.Gosched()
+                                        continue</span>
+                                }
+
+                                <span class="cov8" title="1">atomic.StoreUintptr(&amp;rb.read, newRead)
+                                *valuePtr = e.value
+                                atomic.StoreUint32(&amp;e.can, canWriteElement)
+
+                                cancel() // Let the caller know we succeeded.
+                                return</span>
+                        }
+                }
+        }()
+
+        <span class="cov8" title="1">return ctx, cancel</span>
+}
+
+// Write inserts len(p) elements from p into the ring buffer. Each insertion
+// can block according to [SyncBuffer.Push]. Write always returns len(p) and
+// a nil error.
+//
+// If the data contents of the ring buffer are bytes, you can use [SyncBuffer]
+// as an [io.Writer].
+func (rb *SyncBuffer[V]) Write(p []V) (int, error) <span class="cov8" title="1">{
+        for _, value := range p </span><span class="cov8" title="1">{
+                rb.Push(value)
+        }</span>
+        <span class="cov8" title="1">return len(p), nil</span>
+}
+
+// Read pulls (removes) len(p) elements from the ring buffer and stores them
+// in p. Read can pull SyncBuffer.Count() elements at the maximum, at which
+// point it returns immediately. Read does not block and returns the number of
+// elements less than len(p) successfully pulled. Error is always nil, except
+// when len(p) &gt; 0 and no elements are available in the buffer, in which case
+// Read returns [io.EOF].
+//
+// If the data contents of the ring buffer are bytes, you can use [SyncBuffer]
+// as an [io.Reader].
+func (rb *SyncBuffer[V]) Read(p []V) (int, error) <span class="cov8" title="1">{
+        n := 0
+        for i := range p </span><span class="cov8" title="1">{
+                value, ok := rb.Poll()
+                if ok </span><span class="cov8" title="1">{
+                        p[i] = value
+                        n++
+                        continue</span>
+                }
+
+                <span class="cov8" title="1">var err error
+                if n == 0 </span><span class="cov8" title="1">{
+                        err = io.EOF
+                }</span>
+                <span class="cov8" title="1">return n, err</span>
+        }
+        <span class="cov0" title="0">return n, nil</span>
+}
+
+var (
+        _ io.ReadWriter = &amp;SyncBuffer[byte]{}
+        _ Bufferer[int] = &amp;SyncBuffer[int]{}
+)
+</pre>
+		
+		<pre class="file" id="file2" style="display: none">// SPDX-FileCopyrightText: 2025 Kiril Strezikozin
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//         http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package ring
+
+// noCopy instructs go vet to flag structs copied after first use.
+// See https://golang.org/issues/8005#issuecomment-190753527 for details.
+// Used by [SyncBuffer].
+type noCopy struct{}
+
+func (*noCopy) Lock()   {<span class="cov0" title="0">}</span>
+func (*noCopy) Unlock() {<span class="cov0" title="0">}</span>
+</pre>
+		
+		<pre class="file" id="file3" style="display: none">// SPDX-FileCopyrightText: 2025 Kiril Strezikozin
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//         http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package ringtest provides common testing utilities for the [ring] package.
+package ringtest
+
+import (
+        "context"
+        "errors"
+        "io"
+        "sync"
+        "testing"
+        "time"
+
+        ring "github.com/KirilStrezikozin/ringbuffer-go"
+)
+
+// Bufferer wraps all methods of [ring.Buffer] and [ring.SyncBuffer] for
+// test helpers that check results of calling common methods.
+type Bufferer[V any] interface {
+        ring.Bufferer[V]
+
+        Len() int
+        Full() bool
+
+        ForcePush(value V)
+        Offer(value V) bool
+        PushWithContext(parent context.Context, value V) (context.Context, context.CancelFunc)
+
+        Peek() V
+        Poll() (V, bool)
+        PullWithContext(parent context.Context, valuePtr *V) (context.Context, context.CancelFunc)
+
+        Write(p []V) (n int, err error)
+        Read(p []V) (n int, err error)
+}
+
+// TakePanic is a helper function that recovers a
+// panic from fun and returns it as error.
+func TakePanic(fun func()) (err error) <span class="cov8" title="1">{
+        var wg sync.WaitGroup
+        wg.Add(1)
+        go func() </span><span class="cov8" title="1">{
+                defer func() </span><span class="cov8" title="1">{
+                        r := recover()
+                        if recoverErr, ok := r.(error); ok </span><span class="cov0" title="0">{
+                                err = recoverErr
+                        }</span> else<span class="cov8" title="1"> if s, ok := r.(string); ok </span><span class="cov8" title="1">{
+                                err = errors.New(s)
+                        }</span> else<span class="cov0" title="0"> if stringer, ok := r.(interface{ String() string }); ok </span><span class="cov0" title="0">{
+                                err = errors.New(stringer.String())
+                        }</span> else<span class="cov0" title="0"> {
+                                panic("unknown recover value type")</span>
+                        }
+                        <span class="cov8" title="1">wg.Done()</span>
+                }()
+
+                <span class="cov8" title="1">fun()
+                wg.Done()</span>
+        }()
+
+        <span class="cov8" title="1">wg.Wait()
+        return err</span>
+}
+
+// TestNewFrom is a test helper to test calls to [ring.NewFrom] and [ring.NewSyncFrom].
+func TestNewFrom(newBuffFrom func([]int) Bufferer[int], t *testing.T) <span class="cov8" title="1">{
+        data := make([]int, 3, 4)
+        data[0] = 1
+        data[1] = 2
+        data[2] = 3
+
+        rb := newBuffFrom(data)
+
+        if rb.Len() != cap(data) </span><span class="cov0" title="0">{
+                t.Fatalf("Len() = %v, want: %v", rb.Len(), cap(data))
+        }</span>
+
+        <span class="cov8" title="1">if count := rb.Count(); count != len(data) </span><span class="cov0" title="0">{
+                t.Fatalf("Count() = %v, want: %v", count, len(data))
+        }</span>
+
+        <span class="cov8" title="1">data = append(data, 4)
+
+        if !rb.Offer(data[3]) </span><span class="cov0" title="0">{
+                t.Fatal("Offer(): must be true on not full buffer")
+        }</span>
+
+        <span class="cov8" title="1">if rb.Offer(5) </span><span class="cov0" title="0">{
+                t.Fatal("Offer(): must return false on full buffer")
+        }</span>
+
+        <span class="cov8" title="1">data[0] = 5
+        if rb.Pull() != 1 </span><span class="cov0" title="0">{
+                t.Fatal("Must not retain the given data")
+        }</span>
+}
+
+// TestZeroSize is a test helper to test operations on a zero-sized ring buffer.
+func TestZeroSize[V any](rb Bufferer[V], t *testing.T) <span class="cov8" title="1">{
+        if count := rb.Count(); count != 0 </span><span class="cov0" title="0">{
+                t.Fatalf("Count(): want: %v, got: %v", 0, count)
+        }</span>
+
+        <span class="cov8" title="1">if size := rb.Len(); size != 0 </span><span class="cov0" title="0">{
+                t.Fatalf("Count(): want: %v, got: %v", 0, size)
+        }</span>
+
+        <span class="cov8" title="1">if !rb.Full() </span><span class="cov0" title="0">{
+                t.Fatal("Full(): must be true on zero-sized buffer")
+        }</span>
+
+        <span class="cov8" title="1">var value V // A dummy value.
+
+        if ok := rb.Offer(value); ok </span><span class="cov0" title="0">{
+                t.Fatal("Offer(): must not succeed on zero-sized buffer")
+        }</span>
+
+        <span class="cov8" title="1">if _, ok := rb.Poll(); ok </span><span class="cov0" title="0">{
+                t.Fatal("Poll(): must not succeed on zero-sized buffer")
+        }</span>
+
+        <span class="cov8" title="1">if err := TakePanic(func() </span><span class="cov8" title="1">{
+                _ = rb.Pull()
+        }</span>); err == nil <span class="cov0" title="0">{
+                t.Fatal("Pull(): must panic on zero-sized buffer")
+        }</span>
+
+        <span class="cov8" title="1">if err := TakePanic(func() </span><span class="cov8" title="1">{
+                _ = rb.Peek()
+        }</span>); err == nil <span class="cov0" title="0">{
+                t.Fatal("Peek(): must panic on zero-sized buffer")
+        }</span>
+
+        <span class="cov8" title="1">if err := TakePanic(func() </span><span class="cov8" title="1">{
+                rb.Push(value)
+        }</span>); err == nil <span class="cov0" title="0">{
+                t.Fatal("Push(): must panic on zero-sized buffer")
+        }</span>
+
+        <span class="cov8" title="1">if err := TakePanic(func() </span><span class="cov8" title="1">{
+                rb.ForcePush(value)
+        }</span>); err == nil <span class="cov0" title="0">{
+                t.Fatal("Push(): must panic on zero-sized buffer")
+        }</span>
+
+        <span class="cov8" title="1">timeout := 100 * time.Millisecond
+
+        parentPush, parentPushCancel := context.WithTimeout(context.Background(), timeout)
+        defer parentPushCancel()
+
+        ctx, cancel := rb.PushWithContext(parentPush, value)
+        &lt;-ctx.Done()
+        cancel()
+        if parentPush.Err() == nil </span><span class="cov0" title="0">{
+                t.Fatal("PushWithContext(): must timeout on zero-sized buffer")
+        }</span>
+
+        <span class="cov8" title="1">parentPull, parentPullCancel := context.WithTimeout(context.Background(), timeout)
+        defer parentPullCancel()
+
+        ctx, cancel = rb.PullWithContext(parentPull, &amp;value)
+        defer cancel()
+
+        &lt;-ctx.Done()
+        if parentPull.Err() == nil </span><span class="cov0" title="0">{
+                t.Fatal("PullWithContext(): must timeout on zero-sized buffer")
+        }</span>
+}
+
+// TestCount is a test helper to test Count operations on a ring buffer.
+func TestCount[V any](rb Bufferer[V], t *testing.T) <span class="cov8" title="1">{
+        n := rb.Len()
+        var value V // A dummy value.
+
+        if count := rb.Count(); count != 0 </span><span class="cov0" title="0">{
+                t.Fatalf("Count() = %v, want: %v", count, 0)
+        }</span>
+
+        <span class="cov8" title="1">rb.Push(value)
+
+        if count := rb.Count(); count != 1 </span><span class="cov0" title="0">{
+                t.Fatalf("Count() = %v, want: %v", count, 1)
+        }</span>
+
+        <span class="cov8" title="1">rb.Push(value)
+
+        if count := rb.Count(); count != 2 </span><span class="cov0" title="0">{
+                t.Fatalf("Count() = %v, want: %v", count, 2)
+        }</span>
+
+        <span class="cov8" title="1">_ = rb.Pull()
+        rb.Push(value)
+
+        if count := rb.Count(); count != 2 </span><span class="cov0" title="0">{
+                t.Fatalf("Count() = %v, want: %v", count, 2)
+        }</span>
+
+        <span class="cov8" title="1">_ = rb.Pull()
+
+        if count := rb.Count(); count != 1 </span><span class="cov0" title="0">{
+                t.Fatalf("Count() = %v, want: %v", count, 1)
+        }</span>
+
+        <span class="cov8" title="1">for i := 0; i &lt; 2*n+1; i++ </span><span class="cov8" title="1">{
+                rb.ForcePush(value)
+        }</span>
+
+        <span class="cov8" title="1">if count := rb.Count(); count != rb.Len() </span><span class="cov0" title="0">{
+                t.Fatalf("Count() = %v, want: %v", count, rb.Len())
+        }</span>
+
+        <span class="cov8" title="1">for i := 0; i &lt; n; i++ </span><span class="cov8" title="1">{
+                if count := rb.Count(); count != n-i </span><span class="cov0" title="0">{
+                        t.Fatalf("Count() = %v, want: %v", count, n-i)
+                }</span>
+                <span class="cov8" title="1">_ = rb.Pull()</span>
+        }
+}
+
+// TestFull is a test helper to test Full calls on a ring buffer.
+func TestFull(rb Bufferer[int], n int, t *testing.T) <span class="cov8" title="1">{
+        for i := 0; i &lt; n; i++ </span><span class="cov8" title="1">{
+                if i &lt; n-1 &amp;&amp; rb.Full() </span><span class="cov0" title="0">{
+                        t.Error("Full(): must be false on not full buffer")
+                }</span>
+                <span class="cov8" title="1">rb.Push(i)</span>
+        }
+
+        <span class="cov8" title="1">if !rb.Full() </span><span class="cov0" title="0">{
+                t.Error("Full(): must be true on full buffer")
+        }</span>
+
+        <span class="cov8" title="1">_ = rb.Pull()
+        rb.Push(1)
+
+        if !rb.Full() </span><span class="cov0" title="0">{
+                t.Error("Full(): must be true on full buffer")
+        }</span>
+}
+
+// TestForcePush is a test helper to test ForcePush calls on a ring buffer.
+func TestForcePush(rb Bufferer[int], t *testing.T) <span class="cov8" title="1">{
+        n := rb.Len()
+
+        for i := 0; i &lt; n; i++ </span><span class="cov8" title="1">{
+                rb.ForcePush(i + 1)
+                if count := rb.Count(); count != i+1 </span><span class="cov0" title="0">{
+                        t.Fatalf("Count() = %v, want: %v", count, i+1)
+                }</span>
+        }
+
+        <span class="cov8" title="1">if rb.Offer(n + 1) </span><span class="cov0" title="0">{
+                t.Fatal("Offer(): must return false on full buffer")
+        }</span>
+
+        <span class="cov8" title="1">if value := rb.Pull(); value != 1 </span><span class="cov0" title="0">{
+                t.Fatalf("Pull(): expected last value: %v, got: %v", n, value)
+        }</span>
+
+        <span class="cov8" title="1">rb.ForcePush(n + 1)
+        if value := rb.Pull(); value != 2 </span><span class="cov0" title="0">{
+                t.Fatalf("Pull(): expected last value: %v, got: %v", n+1, value)
+        }</span>
+
+        <span class="cov8" title="1">rb.ForcePush(n + 1)
+        if rb.Offer(n + 1) </span><span class="cov0" title="0">{
+                t.Fatal("Offer(): must return false on full buffer")
+        }</span>
+}
+
+// TestOffer is a test helper to test Offer calls on a ring buffer.
+func TestOffer(rb Bufferer[int], t *testing.T) <span class="cov8" title="1">{
+        n := rb.Len()
+
+        for i := 0; i &lt; n; i++ </span><span class="cov8" title="1">{
+                if ok := rb.Offer(i + 1); !ok </span><span class="cov0" title="0">{
+                        t.Fatal("Offer(): must be true on not full buffer")
+                }</span>
+        }
+
+        <span class="cov8" title="1">if rb.Offer(n + 1) </span><span class="cov0" title="0">{
+                t.Fatal("Offer(): must return false on full buffer")
+        }</span>
+
+        <span class="cov8" title="1">if value := rb.Pull(); value != 1 </span><span class="cov0" title="0">{
+                t.Fatalf("Pull(): expected last value: %v, got: %v", n, value)
+        }</span>
+
+        <span class="cov8" title="1">if !rb.Offer(n + 1) </span><span class="cov0" title="0">{
+                t.Fatal("Offer(): must be true on not full buffer")
+        }</span>
+
+        <span class="cov8" title="1">if value := rb.Pull(); value != 2 </span><span class="cov0" title="0">{
+                t.Fatalf("Pull(): expected last value: %v, got: %v", n+1, value)
+        }</span>
+}
+
+// TestPushWithContext is a test helper to test PushWithContext calls on a ring buffer.
+func TestPushWithContext(newBuff func(int) Bufferer[int], t *testing.T) <span class="cov8" title="1">{
+        rb := newBuff(1)
+        if rb.Len() != 1 </span><span class="cov0" title="0">{
+                panic("need ring buffer with length 1")</span>
+        }
+
+        <span class="cov8" title="1">timeout := 100 * time.Millisecond
+
+        parent1, parent1Cancel := context.WithTimeout(context.Background(), timeout)
+        defer parent1Cancel()
+
+        sendValue := 1
+        rb.Push(sendValue)
+
+        ctx, cancel := rb.PushWithContext(parent1, sendValue)
+        &lt;-ctx.Done()
+        cancel()
+        if parent1.Err() == nil </span><span class="cov0" title="0">{
+                t.Fatal("Push should timeout but PushWithContext() succeeded")
+        }</span>
+
+        <span class="cov8" title="1">if value := rb.Pull(); value != sendValue </span><span class="cov0" title="0">{
+                t.Fatalf("Pull() = %v, want: %v", value, sendValue)
+        }</span>
+
+        <span class="cov8" title="1">parent2, parent2Cancel := context.WithTimeout(context.Background(), timeout)
+        defer parent2Cancel()
+
+        ctx, cancel = rb.PushWithContext(parent2, sendValue)
+        &lt;-ctx.Done()
+        cancel()
+        if parent2.Err() != nil </span><span class="cov0" title="0">{
+                t.Fatal("Push should succeed but PushWithContext() timed-out")
+        }</span>
+
+        <span class="cov8" title="1">ctx, cancel = rb.PushWithContext(parent1, sendValue)
+        &lt;-ctx.Done()
+        cancel()
+        if parent1.Err() == nil </span><span class="cov0" title="0">{
+                t.Fatal("Push should cancel but PushWithContext() succeeded")
+        }</span>
+}
+
+// TestPeek is a test helper to test Peek calls on a ring buffer.
+func TestPeek(newBuffFrom func([]int) Bufferer[int], t *testing.T) <span class="cov8" title="1">{
+        data := []int{1, 2, 3}
+        rb := newBuffFrom(data)
+
+        if !rb.Full() </span><span class="cov0" title="0">{
+                t.Fatal("Full(): must return true on full buffer")
+        }</span>
+
+        <span class="cov8" title="1">if rb.Offer(4) </span><span class="cov0" title="0">{
+                t.Fatal("Offer(): must return false on full buffer")
+        }</span>
+
+        <span class="cov8" title="1">if value := rb.Peek(); value != data[0] </span><span class="cov0" title="0">{
+                t.Fatalf("Peek() = %v, want: %v", value, data[0])
+        }</span>
+
+        <span class="cov8" title="1">if !rb.Full() </span><span class="cov0" title="0">{
+                t.Fatal("Full(): must return true on full buffer")
+        }</span>
+
+        <span class="cov8" title="1">_ = rb.Pull()
+
+        if value := rb.Peek(); value != data[1] </span><span class="cov0" title="0">{
+                t.Fatalf("Peek() = %v, want: %v", value, data[1])
+        }</span>
+
+        <span class="cov8" title="1">if count := rb.Count(); count != len(data)-1 </span><span class="cov0" title="0">{
+                t.Fatalf("Count() = %v, want: %v", count, len(data)-1)
+        }</span>
+}
+
+// TestPoll is a test helper to test Poll calls on a ring buffer.
+func TestPoll(newBuff func(int) Bufferer[int], t *testing.T) <span class="cov8" title="1">{
+        rb := newBuff(2)
+
+        if _, ok := rb.Poll(); ok </span><span class="cov0" title="0">{
+                t.Fatal("Poll(): must return false on empty buffer")
+        }</span>
+
+        <span class="cov8" title="1">rb.Push(1)
+        rb.Push(2)
+
+        if value, ok := rb.Poll(); !ok </span><span class="cov0" title="0">{
+                t.Fatal("Poll(): must return true on not empty buffer")
+        }</span> else<span class="cov8" title="1"> if value != 1 </span><span class="cov0" title="0">{
+                t.Fatalf("Poll(): returned valued %d, want: %d", value, 1)
+        }</span>
+
+        <span class="cov8" title="1">if value, ok := rb.Poll(); !ok </span><span class="cov0" title="0">{
+                t.Fatal("Poll(): must return true on not empty buffer")
+        }</span> else<span class="cov8" title="1"> if value != 2 </span><span class="cov0" title="0">{
+                t.Fatalf("Poll(): returned valued %d, want: %d", value, 2)
+        }</span>
+
+        <span class="cov8" title="1">if _, ok := rb.Poll(); ok </span><span class="cov0" title="0">{
+                t.Fatal("Poll(): must return false on empty buffer")
+        }</span>
+}
+
+// TestPullWithContext is a test helper to test PullWithContext calls on a ring buffer.
+func TestPullWithContext(newBuff func(int) Bufferer[int], t *testing.T) <span class="cov8" title="1">{
+        rb := newBuff(1)
+        if rb.Len() != 1 </span><span class="cov0" title="0">{
+                panic("need ring buffer with length 1")</span>
+        }
+
+        <span class="cov8" title="1">var value int
+        timeout := 100 * time.Millisecond
+
+        parent1, parent1Cancel := context.WithTimeout(context.Background(), timeout)
+        defer parent1Cancel()
+
+        ctx, cancel := rb.PullWithContext(parent1, &amp;value)
+        defer cancel()
+
+        &lt;-ctx.Done()
+        if parent1.Err() == nil </span><span class="cov0" title="0">{
+                t.Fatal("Pull should timeout but PullWithContext() succeeded")
+        }</span>
+
+        <span class="cov8" title="1">sendValue := 1
+        rb.Push(sendValue)
+
+        parent2, parent2Cancel := context.WithTimeout(context.Background(), timeout)
+        defer parent2Cancel()
+
+        ctx, cancel = rb.PullWithContext(parent2, &amp;value)
+        defer cancel()
+
+        &lt;-ctx.Done()
+        if parent2.Err() != nil </span><span class="cov0" title="0">{
+                t.Fatal("Pull should succeed but PullWithContext() timed-out")
+        }</span>
+}
+
+// TestRead is a test helper to test Read calls on a ring buffer.
+func TestRead(newBuff func(int) Bufferer[int], t *testing.T) <span class="cov8" title="1">{
+        n := 32
+        rb := newBuff(n)
+
+        if rb.Len() != n </span><span class="cov0" title="0">{
+                t.Fatalf("Len() = %v, want: %v", rb.Len(), n)
+        }</span>
+
+        <span class="cov8" title="1">nData := 10
+        for i := 0; i &lt; nData; i++ </span><span class="cov8" title="1">{
+                rb.Push(i + 1)
+        }</span>
+
+        <span class="cov8" title="1">if count := rb.Count(); count != nData </span><span class="cov0" title="0">{
+                t.Fatalf("Count() = %v, want: %v", count, nData)
+        }</span>
+
+        <span class="cov8" title="1">data := make([]int, n)
+        if n, err := rb.Read(data); err != nil </span><span class="cov0" title="0">{
+                t.Fatalf("Read(): expected nil err, got: %v", err)
+        }</span> else<span class="cov8" title="1"> if n != nData </span><span class="cov0" title="0">{
+                t.Fatalf("Read(): expected to read %d elements, but read %d", nData, n)
+        }</span>
+
+        <span class="cov8" title="1">if count := rb.Count(); count != 0 </span><span class="cov0" title="0">{
+                t.Fatalf("Count() = %v, want: %v", count, 0)
+        }</span>
+
+        <span class="cov8" title="1">if n, err := rb.Read(data); err != io.EOF </span><span class="cov0" title="0">{
+                t.Fatalf("Read(): expected err: %v, got: %v", io.EOF, err)
+        }</span> else<span class="cov8" title="1"> if n != 0 </span><span class="cov0" title="0">{
+                t.Fatalf("Read(): expected to read %d elements, but read %d", 0, n)
+        }</span>
+}
+</pre>
+		
+		</div>
+	</body>
+	<script>
+	(function() {
+		var files = document.getElementById('files');
+		var visible;
+		files.addEventListener('change', onChange, false);
+		function select(part) {
+			if (visible)
+				visible.style.display = 'none';
+			visible = document.getElementById(part);
+			if (!visible)
+				return;
+			files.value = part;
+			visible.style.display = 'block';
+			location.hash = part;
+		}
+		function onChange() {
+			select(files.value);
+			window.scrollTo(0, 0);
+		}
+		if (location.hash != "") {
+			select(location.hash.substr(1));
+		}
+		if (!visible) {
+			select("file0");
+		}
+	})();
+	</script>
+</html>
